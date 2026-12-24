@@ -13,7 +13,7 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Create no-op ibtool wrapper
+      - name: Create no-op ibtool wrapper and placeholder Data.rsdk
         run: |
           mkdir -p "$RUNNER_TEMP/fakebin"
           cat <<'EOF' > "$RUNNER_TEMP/fakebin/ibtool"
@@ -21,6 +21,8 @@ jobs:
           exit 0
           EOF
           chmod +x "$RUNNER_TEMP/fakebin/ibtool"
+          mkdir -p dependencies/ios
+          touch dependencies/ios/Data.rsdk
 
       - name: Build unsigned iOS app
         run: |
