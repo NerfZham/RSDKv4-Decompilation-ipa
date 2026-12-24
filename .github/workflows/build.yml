@@ -5,19 +5,28 @@ on:
 
 jobs:
   build-ios:
-    runs-on: macos-15
-    timeout-minutes: 30
+    runs-on: macos-15-intel
+    timeout-minutes: 15
     steps:
       - name: Checkout repository with submodules
         uses: actions/checkout@v4
         with:
           submodules: recursive
 
-      - name: Ensure iOS platform runtime is installed
-        run: xcodebuild -downloadPlatform iOS || true
+      - name: Strip LaunchScreen.storyboard from Xcode project
+        run: |
+          python3 - <<'EOF'
+          from pathlib import Path
+          pbx = Path("RSDKv4 ios.xcodeproj/project.pbxproj")
+          lines = pbx.read_text().splitlines(keepends=True)
+          cleaned = [line for line in lines if "LaunchScreen" not in line]
+          pbx.write_text("".join(cleaned))
+          print(f"Removed {len(lines) - len(cleaned)} LaunchScreen lines")
+          EOF
 
       - name: Build unsigned iOS app
         run: |
+          set -o pipefail
           SCHEME=$(xcodebuild -project "RSDKv4 ios.xcodeproj" -list -json | python3 -c "import json,sys; print(json.load(sys.stdin)['project']['schemes'][0])")
           xcodebuild \
             -project "RSDKv4 ios.xcodeproj" \
@@ -28,7 +37,9 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            build
+            INFOPLIST_KEY_UILaunchStoryboardName="" \
+            build 2>&1 | tee build.log
+          grep -E "error:|BUILD FAILED" build.log || true
 
       - name: Package unsigned IPA
         run: |
