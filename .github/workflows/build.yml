@@ -12,8 +12,8 @@ jobs:
         with:
           submodules: recursive
 
-      - name: List Xcode schemes
-        run: xcodebuild -project "RSDKv4 ios.xcodeproj" -list
+      - name: Ensure iOS platform runtime is installed
+        run: xcodebuild -downloadPlatform iOS || true
 
       - name: Build unsigned iOS app
         run: |
