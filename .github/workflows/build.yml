@@ -1,23 +1,64 @@
-mkdir -p /tmp/fakebin dependencies/ios Payload
-printf '#!/bin/sh\nexit 0\n' > /tmp/fakebin/ibtool
-chmod +x /tmp/fakebin/ibtool
-touch dependencies/ios/Data.rsdk
+name: Build RSDKv4 iOS IPA
 
-SCHEME=$(xcodebuild -project "RSDKv4 ios.xcodeproj" -list -json | python3 -c "import json,sys; print(json.load(sys.stdin)['project']['schemes'][0])")
+on:
+  workflow_dispatch:
 
-xcodebuild \
-  -project "RSDKv4 ios.xcodeproj" \
-  -scheme "$SCHEME" \
-  -configuration Release \
-  -sdk iphoneos \
-  -derivedDataPath build \
-  IBTOOL="/tmp/fakebin/ibtool" \
-  CODE_SIGNING_ALLOWED=NO \
-  CODE_SIGNING_REQUIRED=NO \
-  CODE_SIGNING_IDENTITY="" \
-  INFOPLIST_KEY_UILaunchStoryboardName="" \
-  build
+jobs:
+  build-ios:
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository with submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
-APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
-cp -R "$APP_PATH" Payload/
-zip -r RSDKv4.ipa Payload
+      - name: Create no-op ibtool wrapper and placeholder Data.rsdk
+        run: |
+          mkdir -p "$RUNNER_TEMP/fakebin"
+          cat <<'EOF' > "$RUNNER_TEMP/fakebin/ibtool"
+          #!/bin/sh
+          exit 0
+          EOF
+          chmod +x "$RUNNER_TEMP/fakebin/ibtool"
+          mkdir -p dependencies/ios
+          touch dependencies/ios/Data.rsdk
+
+      - name: Build unsigned iOS app
+        run: |
+          SCHEME=$(xcodebuild -project "RSDKv4 ios.xcodeproj" -list -json | python3 -c "import json,sys; print(json.load(sys.stdin)['project']['schemes'][0])")
+          xcodebuild \
+            -project "RSDKv4 ios.xcodeproj" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            IBTOOL="$RUNNER_TEMP/fakebin/ibtool" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_IDENTITY="" \
+            INFOPLIST_KEY_UILaunchStoryboardName="" \
+            build > build.log 2>&1 || {
+              grep -E "error:|BUILD FAILED|fatal error:" build.log | tail -n 30 || tail -n 40 build.log
+              exit 1
+            }
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p Payload
+          APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          cp -R "$APP_PATH" Payload/
+          zip -r RSDKv4.ipa Payload
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RSDKv4-unsigned-ipa
+          path: RSDKv4.ipa
