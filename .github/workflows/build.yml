@@ -24,6 +24,29 @@ jobs:
           mkdir -p dependencies/ios
           touch dependencies/ios/Data.rsdk
 
+      - name: Patch OpenGL headers for iOS SDK
+        run: |
+          python3 - <<'EOF'
+          from pathlib import Path
+          hpp = Path("RSDKv4/RetroEngine.hpp")
+          lines = hpp.read_text().splitlines()
+          print("--- RetroEngine.hpp lines 170-195 ---")
+          for idx in range(169, min(195, len(lines))):
+              print(f"{idx+1}: {lines[idx]}")
+          for p in Path("RSDKv4").rglob("*"):
+              if p.suffix in {".h", ".hpp", ".c", ".cpp", ".m", ".mm"}:
+                  txt = p.read_text(errors="ignore")
+                  new_txt = (
+                      txt.replace("<OpenGL/gl.h>", "<OpenGLES/ES2/gl.h>")
+                         .replace('"OpenGL/gl.h"', '"OpenGLES/ES2/gl.h"')
+                         .replace("<OpenGL/glext.h>", "<OpenGLES/ES2/glext.h>")
+                         .replace('"OpenGL/glext.h"', '"OpenGLES/ES2/glext.h"')
+                  )
+                  if new_txt != txt:
+                      p.write_text(new_txt)
+                      print(f"Patched {p}")
+          EOF
+
       - name: Build unsigned iOS app
         run: |
           SCHEME=$(xcodebuild -project "RSDKv4 ios.xcodeproj" -list -json | python3 -c "import json,sys; print(json.load(sys.stdin)['project']['schemes'][0])")
@@ -36,7 +59,7 @@ jobs:
             IBTOOL="$RUNNER_TEMP/fakebin/ibtool" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_IDENTITY="" \
+            CODE_SIGN_IDENTITY="" \
             INFOPLIST_KEY_UILaunchStoryboardName="" \
             build > build.log 2>&1 || {
               grep -E "error:|BUILD FAILED|fatal error:" build.log | tail -n 30 || tail -n 40 build.log
